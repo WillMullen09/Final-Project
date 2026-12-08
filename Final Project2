@@ -1,0 +1,240 @@
+import random
+import pygame
+
+pygame.init()
+WIDTH, HEIGHT = 800, 500
+screen = pygame.display.set_mode((WIDTH, HEIGHT))
+pygame.display.set_caption("Football Sim")
+font = pygame.font.SysFont("none", 22)
+header = pygame.font.SysFont("none", 40, bold=True)
+
+BLACK = (0, 0, 0)
+WHITE = (255, 255, 255)
+#dicton
+state = {
+    "down": 1,
+    "to_go": 10,
+    "yard_line": 35,  
+    "score": 0,
+    "opps_score": 0,
+    "extra_point": False,
+    "log": [
+        "Use The Number Keys To Play",
+    ],
+}
+
+
+def add_log(text):
+  state["log"].append(text)
+  if len(state["log"]) > 8:
+    state["log"].pop(0)
+
+
+def reset_drive(text):
+  add_log(text)
+  state["down"] = 1
+  state["to_go"] = 10
+  state["yard_line"] = 35
+  state["extra_point"] = False
+
+
+def post_td(go_for_two):
+  if go_for_two:
+    if random.randint(1, 100) <= 50:
+      state["score"] += 2
+      reset_drive("Two-point conversion is good! (+2 Eagles)")
+    else:
+      reset_drive("Two-point conversion failed.")
+  else:
+    state["score"] += 1
+    reset_drive("Extra point is good! (+1 Eagles)")
+
+
+def play(play_type):
+  if play_type in ("INSIDE_RUN", "OUTSIDE_RUN"):
+    if play_type == "INSIDE_RUN":
+      yards = random.choices(
+          [-2, 0, 1, 2, 3, 4, 6], weights=[5, 10, 20, 25, 20, 15, 5]
+      )[0]
+      run_name = "inside"
+    else:
+      yards = random.choices(
+          [-4, -1, 1, 3, 5, 8, 15,80], weights=[10, 10, 20, 19, 20, 15, 5,1]
+      )[0]
+      run_name = "outside"
+    add_log("You ran an {} run for {} yards.".format(run_name, yards))
+    move_ball(yards)
+
+  elif play_type in ("SHORT_PASS", "MEDIUM_PASS", "LONG_PASS"):
+    pass_options = {
+        "SHORT_PASS": ("short", [30, 5, 65], (3, 9)),
+        "MEDIUM_PASS": ("medium", [38, 8, 54], (8, 20)),
+        "LONG_PASS": ("long", [50, 15, 35], (18, 40)),
+    }
+    pass_name, weights, yard_range = pass_options[play_type]
+    outcome = random.choices(
+        ["INC", "INT", "COMPLETE"], weights=weights
+    )[0]
+    if outcome == "INC":
+      add_log("Pass falls incomplete.")
+      move_ball(0)
+    elif outcome == "INT":
+      state["opps_score"] += 3
+      reset_drive("Intercepted! Cowboys drive and kick a field goal (+3 Cowboys).")
+    else:
+      yards = random.randint(*yard_range)
+      add_log("{} pass complete for {} yards!".format(pass_name.title(), yards))
+      move_ball(yards)
+
+  elif play_type == "FIELD_GOAL":
+    distance = (100 - state["yard_line"]) + 17
+    if distance > 65:
+      reset_drive("{}-yard Field Goal is out of range! Turnover.".format(distance))
+      return
+    chance = max(20, 100 - (distance * 1.2))
+    if random.randint(1, 100) <= chance:
+      state["score"] += 3
+      reset_drive("{}-yard field goal is good! (+3 Eagles)".format(distance))
+    else:
+      reset_drive("{}-yard field goal is no good! Turnover.".format(distance))
+
+  elif play_type == "PUNT":
+    reset_drive("You punted the ball away. Cowboys fail to score.")
+
+
+def move_ball(yards):
+  state["yard_line"] += yards
+  state["to_go"] -= yards
+
+  if state["yard_line"] >= 100:
+    state["score"] += 6
+    state["extra_point"] = True
+    add_log("Touchdown! Choose an extra point option.")
+    return
+
+  if state["to_go"] <= 0:
+    state["down"] = 1
+    state["to_go"] = min(10, 100 - state["yard_line"])
+    add_log("First down!")
+    return
+
+  state["down"] += 1
+  if state["down"] > 4:
+    reset_drive("Turnover on downs! Cowboys fail to score on their drive though.")
+
+
+def draw_screen(menu):
+  screen.fill(BLACK)
+
+  score_txt = header.render(
+      "Eagles: {}   |   Cowboys: {}".format(
+          state["score"], state["opps_score"]
+      ), True, WHITE
+  )
+  screen.blit(score_txt, (30, 20))
+
+  yard_display = (
+      "Own {}".format(state["yard_line"])
+      if state["yard_line"] <= 50
+      else "Opp {}".format(100 - state["yard_line"])
+  )
+  goal_txt = "Goal" if (100 - state["yard_line"]) <= state["to_go"] else state["to_go"]
+  status_txt = font.render(
+      "Down: {} & {}   |   Ball on: {}".format(
+          state["down"], goal_txt, yard_display
+      ),
+      True,
+      WHITE,
+  )
+  screen.blit(status_txt, (30, 75))
+
+  pygame.draw.line(screen, WHITE, (30, 115), (WIDTH - 30, 115), 2)
+
+  if state["extra_point"]:
+    menu_text = "[1] Kick for 1    [2] Go for 2"
+  else:
+    menu_text = {
+      "main": "[1] Run    [2] Pass    [3] Field Goal    [4] Punt",
+        "run": "Run: [1] Inside    [2] Outside    [0] Back",
+        "pass": "Pass: [1] Short    [2] Medium    [3] Long    [0] Back",
+    }[menu]
+  controls = font.render(menu_text, True, WHITE)
+  screen.blit(controls, (30, 135))
+
+  y = 170
+  for line in state["log"]:
+    log_surf = font.render("> " + line, True, WHITE)
+    screen.blit(log_surf, (30, y))
+    y += 32
+
+  pygame.display.flip()
+
+
+def draw_start_screen():
+  screen.fill(BLACK)
+
+  title_txt = header.render("Football Sim", True, WHITE)
+  title_rect = title_txt.get_rect(center=(WIDTH // 2, HEIGHT // 2 - 30))
+  screen.blit(title_txt, title_rect)
+
+  start_txt = font.render("Press SPACE to Start", True, WHITE)
+  start_rect = start_txt.get_rect(center=(WIDTH // 2, HEIGHT // 2 + 20))
+  screen.blit(start_txt, start_rect)
+
+  pygame.display.flip()
+
+#pygame stuff
+clock = pygame.time.Clock()
+running = True
+started = False
+menu = "main"
+while running:
+  for event in pygame.event.get():
+    if event.type == pygame.QUIT:
+      running = False
+    elif event.type == pygame.KEYDOWN:
+      if not started and event.key == pygame.K_SPACE:
+        started = True
+      elif started and state["extra_point"]:
+        if event.key == pygame.K_1:
+          post_td(False)
+        elif event.key == pygame.K_2:
+          post_td(True)
+      elif started and menu == "main":
+        if event.key == pygame.K_1:
+          menu = "run"
+        elif event.key == pygame.K_2:
+          menu = "pass"
+        elif event.key == pygame.K_3:
+          play("FIELD_GOAL")
+        elif event.key == pygame.K_4:
+          play("PUNT")
+      elif started and menu == "run":
+        if event.key == pygame.K_1:
+          play("INSIDE_RUN")
+          menu = "main"
+        elif event.key == pygame.K_2:
+          play("OUTSIDE_RUN")
+          menu = "main"
+        elif event.key == pygame.K_0:
+          menu = "main"
+      elif started and menu == "pass":
+        if event.key == pygame.K_1:
+          play("SHORT_PASS")
+          menu = "main"
+        elif event.key == pygame.K_2:
+          play("MEDIUM_PASS")
+          menu = "main"
+        elif event.key == pygame.K_3:
+          play("LONG_PASS")
+          menu = "main"
+        elif event.key == pygame.K_0:
+          menu = "main"
+
+  if started:
+    draw_screen(menu)
+  else:
+    draw_start_screen()
+  clock.tick(30)
+
+pygame.quit()
